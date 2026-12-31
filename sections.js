@@ -1,4 +1,4 @@
-/* MIMO — 첫 화면 아래의 화면들: 작업물, 맡기는 방법, 미모 소개, 문의 */
+/* MIMO — 첫 화면 아래의 화면들: 말머리와 여는 영상, 스토어 카드, 맡기는 방법, 미모 소개, 문의 */
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
@@ -20,25 +20,17 @@ function load(el, url) {
 function start(v, wantSound) {
   v.muted = !wantSound;
   const pr = v.play();
-  if (pr) pr.catch(() => { v.muted = true; v.play().catch(() => {}); });
+  if (pr) pr.catch(e => { if (e && e.name === 'NotAllowedError') { v.muted = true; v.play().catch(() => {}); } });   // 소리가 막혔을 때만 소리 없이 튼다. 다른 영상으로 바뀌어 끊긴 것(AbortError)은 그냥 둔다
 }
 
-/* ───── 작업물 ─────
-   맨 위 칸이 대표, 나머지는 격자. 칸에서는 작은 미리보기(소리 없음)가 화면에 보일 때만 돌고, 누르면 1080p 영상을 크게 본다. */
-// 작품을 바꾸려면 이 목록과 assets/works/ 의 파일을 바꾼다: 이름.mp4(크게 보는 1080p), 이름-s.mp4(미리보기), 이름.webp(대표 사진)
-// 맨 위가 대표. desc: 한 줄 설명, link: 스토어 주소. 비워 두면 그 자리는 나오지 않는다
-const WORKS = [
-  { id: 'hanna', by: '한나식빵', cat: '식빵 · 베이커리', desc: '', link: '' },
-  { id: 'must', by: '머스트', cat: '부동산', desc: '', link: '' },
-  { id: 'sulgil', by: '술길', cat: '한식포차', desc: '', link: '' },
-  { id: 'abyss', by: '어비스씨엠', cat: '결혼정보', desc: '', link: '' },
-  { id: 'gona', by: '고나', cat: '자가제면 우동', desc: '', link: '' },
-  { id: 'bitdaha', by: '빛다하', cat: '시집', desc: '', link: '' },
-  { id: 'wise', by: '와이즈스테이션', cat: '태양광 패널 세척', desc: '', link: '' },
-];
+/* ───── 스토어 카드와 여는 영상 ─────
+   카드에서는 작은 미리보기(소리 없음)가 화면에 들어올 때만 돌고, 누르면 큰 영상을 소리와 함께 본다.
+   매장 목록은 stores.js 에 있다. 영상을 넣고 빼는 법도 거기 적었다. */
+const STORES = window.STORES, OPENER = window.OPENER;
+
 const big = w => `assets/works/${w.id}.mp4`, small = w => `assets/works/${w.id}-s.mp4`, still = w => `assets/works/${w.id}.webp`;
 const viewer = $('viewer'), vv = $('viewerVideo'), vWait = $('viewerWait');
-let cur = null;                                    // 크게 보고 있는 작품
+let cur = null;                                    // 크게 보고 있는 영상
 
 /* 큰 영상은 받으면서 튼다. 서버가 영상을 중간부터 보내 주지 못하는 곳에서는 아이폰이 못 틀기 때문에, 그런 곳에서만 통째로 받아서 튼다 */
 let ranged = null;                                 // true 받으면서 틀 수 있다, false 통째로 받아야 한다, null 아직 모른다
@@ -46,7 +38,7 @@ let probing = null;
 function probe() {
   if (probing) return probing;
   const ac = new AbortController();
-  probing = fetch(big(WORKS[0]), { headers: { Range: 'bytes=0-1' }, signal: ac.signal })
+  probing = fetch(big(STORES[0]), { headers: { Range: 'bytes=0-1' }, signal: ac.signal })
     .then(r => { ranged = r.status === 206; ac.abort(); }).catch(() => { ranged = false; });
   return probing;
 }
@@ -61,15 +53,22 @@ function playBig(w, url) {
   const pr = vv.play();
   if (pr) pr.catch(() => {});                      // 막히면 영상의 재생 단추를 눌러서 본다
 }
+// 이름을 적고, 작품 제목이 있으면 그 아래에 작게 붙인다
+function named(h, w) {
+  h.textContent = w.name;
+  if (w.title) { h.append(' '); const t = document.createElement('span'); t.className = 'wk-title'; t.textContent = w.title; h.appendChild(t); }
+}
 function openWork(w) {
   cur = w;
-  $('viewerBy').textContent = w.by;
-  $('viewerCat').textContent = w.cat;
-  $('viewerDesc').textContent = w.desc; $('viewerDesc').hidden = !w.desc;
+  named($('viewerBy'), w);
+  $('viewerDesc').textContent = w.desc || ''; $('viewerDesc').hidden = !w.desc;
+  $('viewerHeart').hidden = !w.heart; $('viewerHeart').querySelector('b').textContent = w.heart || '';
   const link = $('viewerLink');
-  link.hidden = !w.link; if (w.link) link.href = w.link;
+  link.hidden = !w.link; if (w.link) { link.href = w.link; link.textContent = w.button; }
+  viewer.classList.toggle('is-tall', !!w.tall);
   vv.poster = still(w); vWait.hidden = false;
   cards.forEach(c => c.v.pause());
+  window.DRAGON_PAUSE = true;                      // 영상을 크게 보는 동안 용은 그리기를 쉰다
   viewer.showModal();
   if (ranged) playBig(w, big(w));                  // 누른 동작 안에서 바로 틀어야 폰에서 소리가 난다
   else probe().then(() => ranged ? playBig(w, big(w)) : whole(w).then(u => playBig(w, u)));
@@ -78,38 +77,71 @@ vv.addEventListener('playing', () => { vWait.hidden = true; });
 viewer.addEventListener('close', () => {           // 닫기 단추, 바깥 누르기, Esc 모두 여기로 온다
   cur = null;
   vv.pause(); vv.removeAttribute('src'); vv.load();
-  cards.forEach(c => { if (c.vis) c.v.play().catch(() => {}); });
+  window.DRAGON_PAUSE = false;
+  pick();
 });
 $('viewerClose').addEventListener('click', () => viewer.close());
 viewer.addEventListener('click', e => { if (e.target === viewer) viewer.close(); });
 function syncWorks() { if (cur) vv.muted = muted; }
 
-const inSight = new IntersectionObserver(es => es.forEach(e => {
-  const c = cards[e.target.dataset.i];
-  c.vis = e.isIntersecting;
-  if (!c.vis) { c.v.pause(); return; }
-  probe();
+const cards = [];
+const MAX_LIVE = 2;                                // 미리보기는 한 번에 두 개까지만 돈다. 여러 개가 같이 돌면 폰과 노트북이 버벅인다
+function pick() {                                  // 화면 가운데에 가까운 카드부터 튼다
   if (reduce || cur) return;                       // 움직임 줄이기를 켠 기기에서는 사진만 보인다
-  load(c.v, small(c.w));
-  if (c.v.readyState >= 2) c.v.play().catch(() => {});
-}), { threshold: 0.5 });
-const cards = WORKS.map((w, i) => {
+  const mid = innerHeight / 2;
+  cards.filter(c => c.vis)
+    .map(c => { const r = c.el.getBoundingClientRect(); return [Math.abs((r.top + r.bottom) / 2 - mid), c]; })
+    .sort((a, b) => a[0] - b[0])
+    .forEach(([, c], i) => {
+      c.live = i < MAX_LIVE;
+      if (!c.live) { c.v.pause(); return; }
+      load(c.v, small(c.w));
+      if (c.v.readyState >= 2) c.v.play().catch(() => {});
+    });
+}
+const inSight = new IntersectionObserver(es => {
+  es.forEach(e => {
+    const c = cards[e.target.dataset.i];
+    c.vis = e.isIntersecting;
+    if (!c.vis) { c.live = false; c.v.pause(); }
+  });
+  if (cards.some(c => c.vis)) probe();
+  pick();
+}, { threshold: 0.5 });
+let picking = false;
+addEventListener('scroll', () => {                 // 보이는 카드가 셋 이상일 때만, 내리는 동안 가운데 카드로 바꿔 튼다
+  if (picking || cards.filter(c => c.vis).length <= MAX_LIVE) return;
+  picking = true;
+  requestAnimationFrame(() => { picking = false; pick(); });
+}, { passive: true });
+// 영상 칸: 대표 사진 위에 미리보기가 돌고, 누르면 크게 본다
+function shot(w) {
   const el = document.createElement('button');
-  el.type = 'button'; el.className = 'wk'; el.dataset.i = i;
-  el.setAttribute('aria-label', `${w.by}, ${w.cat}. 영상 크게 보기`);
-  el.innerHTML = `<span class="wk-shot"><img src="${still(w)}" alt="" loading="lazy" width="960" height="540"><video muted playsinline loop preload="none"></video><span class="wk-more" aria-hidden="true">크게 보기</span></span>
-    <span class="wk-cap"><b></b><span></span></span>`;
-  el.querySelector('b').textContent = w.by;
-  el.querySelector('.wk-cap span').textContent = w.cat;
-  const v = el.querySelector('video'), c = { w, v, vis: false };
+  el.type = 'button'; el.className = 'wk-shot'; el.dataset.i = cards.length;
+  el.setAttribute('aria-label', `${w.name} 영상 크게 보기`);
+  el.innerHTML = `<img src="${still(w)}" alt="" loading="lazy"><video muted playsinline loop preload="none"></video><span class="wk-more" aria-hidden="true">크게 보기</span>`;
+  if (w.tall) { el.classList.add('is-tall'); el.style.setProperty('--still', `url(${still(w)})`); }
+  const v = el.querySelector('video'), c = { w, v, el, vis: false, live: false };
   v.muted = true;
-  v.addEventListener('canplay', () => { if (c.vis && !cur) v.play().catch(() => {}); });
+  v.addEventListener('canplay', () => { if (c.live && !cur) v.play().catch(() => {}); });
   v.addEventListener('playing', () => el.classList.add('is-live'));
   el.addEventListener('click', () => openWork(w));
-  $('worksGrid').appendChild(el);
+  cards.push(c);
   inSight.observe(el);
-  return c;
+  return el;
+}
+STORES.forEach(w => {
+  const el = document.createElement('article');
+  el.className = 'wk';
+  el.innerHTML = `<div class="wk-cap"><h3></h3><p class="wk-desc"></p><p class="wk-heart"><span>담은 마음</span><b></b></p><a class="btn wk-link" target="_blank" rel="noopener"></a></div>`;
+  el.prepend(shot(w));
+  named(el.querySelector('h3'), w);
+  el.querySelector('.wk-desc').textContent = w.desc;
+  el.querySelector('.wk-heart b').textContent = w.heart;
+  const a = el.querySelector('a'); a.textContent = w.button; a.href = w.link; a.setAttribute('aria-label', `${w.button} (새 창)`);
+  $('worksGrid').appendChild(el);
 });
+$('leadFilm').appendChild(shot(OPENER));
 
 /* ───── 견적서 ───── */
 const SHEETS = {
@@ -136,28 +168,48 @@ function showSheet(k) {
 }
 document.querySelectorAll('.est-tab').forEach(t => t.addEventListener('click', () => showSheet(t.dataset.k)));
 showSheet('film');
+// 「미모가 만들어 드리는 것」의 칸을 누르면 견적 안내로 내려가며 같은 항목이 열린다
+document.querySelectorAll('.make-card').forEach(a => a.addEventListener('click', () => showSheet(a.dataset.k)));
 
 /* ───── 미모 소개: 이음의 현재 사이트와 같은 순서. 인사 → 질문 → 손짓(손끝에서 케이크 영상) ───── */
 const film = $('mimoFilm'), mv = $('mimoVideo'), cake = $('cake'), cv = $('cakeVideo'), cap = $('mimoCap'), offer = $('mimoOffer');
-const clip = n => `assets/mimo/mimo-${n}.mp4`;
+const clip = n => `assets/mimo/mimo-${n}${n === 'idle' ? '' : '-cut'}.mp4`;   // 인사·질문·손짓은 앞을 잘라 낸 파일(-cut)을 쓴다. 원본은 같은 폴더에 그대로 있다
 const STEPS = [
-  { clip: 'welcome', cap: 'Welcome.', lead: 1.5, voice: true },                 // lead: 목소리가 시작되는 지점으로 건너뛴다
-  { clip: 'question', cap: 'What can I do for you?', lead: 0.9, voice: true },
-  { clip: 'hand', cap: '', lead: 0, voice: false },
+  { clip: 'welcome', cap: 'Welcome.', voice: true },
+  { clip: 'question', cap: 'What can I do for you?', voice: true },
+  { clip: 'hand', cap: '', voice: false },
 ];
-const HAND_CONTACT = 2.0, HAND_PLAY = 2.65;   // 손끝이 닿는 시각, 케이크가 재생되는 시각(초)
+const HAND_CONTACT = 1.55, HAND_PLAY = 2.20;   // 손끝이 닿는 시각, 케이크가 재생되는 시각(초). 자른 파일 기준
+// 소개 칸이 화면에 들어오기 전에 세 영상을 받아 둔다. 누른 뒤에 받기 시작하면 한 박자 늦는다.
+// 쓰는 순서대로 하나씩 받는다(한꺼번에 받으면 느린 망에서 첫 인사가 밀린다)
+const got = {}, ORDER = ['welcome', 'question', 'hand'];
+let asking = '', stopAsk = null, preOn = false;
+function pre() {
+  if (!preOn || asking) return;
+  const n = ORDER.find(k => !got[k]);
+  if (!n) return;
+  asking = n; stopAsk = new AbortController();
+  fetch(clip(n), { signal: stopAsk.signal }).then(r => r.ok ? r.blob() : Promise.reject())
+    .then(b => { got[n] = URL.createObjectURL(new Blob([b], { type: 'video/mp4' })); asking = ''; pre(); })
+    .catch(e => { asking = ''; if (!e || e.name !== 'AbortError') preOn = false; });   // 받다 실패하면 그만둔다. 누르면 주소에서 바로 튼다
+}
+new IntersectionObserver((es, o) => {
+  if (!es[0].isIntersecting) return;
+  o.disconnect(); preOn = true; pre();
+}, { rootMargin: '120% 0px' }).observe(film);
 let step = 0, now = 'idle', seen = false, hraf = 0;
 
 function stopCake() { cancelAnimationFrame(hraf); cv.pause(); cake.hidden = true; cake.classList.remove('is-on'); }
 function idle() {
   now = 'idle'; cap.textContent = '';
   mv.loop = true; mv.src = clip('idle'); start(mv, false);
+  pre();
 }
 function act(i) {
   const st = STEPS[i]; step = (i + 1) % STEPS.length; now = st.clip;
   stopCake(); offer.classList.remove('is-on'); cap.textContent = st.cap;
-  mv.loop = false; mv.src = clip(st.clip);
-  if (st.lead) mv.addEventListener('loadedmetadata', () => { try { mv.currentTime = st.lead; } catch (e) {} }, { once: true });
+  if (!got[st.clip] && asking) stopAsk.abort();   // 아직 못 받았으면 받던 것을 멈추고 주소에서 바로 튼다(둘이 같이 받으면 더 늦다). 나머지는 쉬는 동작으로 돌아갈 때 이어 받는다
+  mv.loop = false; mv.src = got[st.clip] || clip(st.clip);
   start(mv, st.voice && !muted);
   if (st.clip === 'hand') {
     load(cv, 'assets/mimo/cake.mp4');
@@ -255,7 +307,7 @@ if (!reduce) {
   const seenH = new IntersectionObserver(es => es.forEach(e => {
     if (e.isIntersecting) { e.target.classList.add('is-in'); seenH.unobserve(e.target); }
   }), { threshold: 0.6 });
-  document.querySelectorAll('.lead h2, .sec-head h2').forEach(h => { letters(h); h.classList.add('rv'); seenH.observe(h); });
+  document.querySelectorAll('.lead h2, .sec-head h2, .works h2').forEach(h => { letters(h); h.classList.add('rv'); seenH.observe(h); });
   // 말머리의 나머지 줄은 큰 글자에 이어 한 줄씩 나타난다
   const lead = $('lead');
   lead.classList.add('rv-lines');
